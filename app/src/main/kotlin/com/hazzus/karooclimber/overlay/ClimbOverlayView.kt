@@ -16,6 +16,7 @@ import android.view.View
 import com.hazzus.karooclimber.R
 import com.hazzus.karooclimber.data.ClimbData
 import com.hazzus.karooclimber.data.ClimbEntry
+import com.hazzus.karooclimber.data.ClimbTiles
 import com.hazzus.karooclimber.data.ClimbUiState
 import com.hazzus.karooclimber.data.ElevationProfile
 import com.hazzus.karooclimber.overlay.ViewModeMachine.PanelSize
@@ -298,9 +299,9 @@ class ClimbOverlayView(context: Context) : View(context) {
 
     // -------------------------------------------------- per-climb cached data
 
-    /** Profile geometry and 100 m color chunks, computed once per climb. */
+    /** Profile geometry and 100 m tiles, computed once per climb. */
     private var cachePoints: List<ElevationProfile.Point> = emptyList()
-    private var cacheSegments: List<ElevationProfile.Segment> = emptyList()
+    private var cacheTiles = ClimbTiles.EMPTY
     private var cacheMinElev = 0.0
     private var cacheElevSpan = 10.0
 
@@ -309,20 +310,17 @@ class ClimbOverlayView(context: Context) : View(context) {
         val profile = s.profile
         if (profile != null) {
             cachePoints = profile.slice(climb.startDistance, climb.endDistance)
-            cacheSegments =
-                profile.segments(climb.startDistance, climb.endDistance, GRADE_CHUNK_METERS)
         } else {
             // no elevation data: constant-grade wedge from the climb summary
             cachePoints = listOf(
                 ElevationProfile.Point(climb.startDistance, 0.0),
                 ElevationProfile.Point(climb.endDistance, climb.totalElevation),
             )
-            cacheSegments = listOf(
-                ElevationProfile.Segment(climb.startDistance, climb.endDistance, climb.avgGrade),
-            )
         }
-        cacheMinElev = cachePoints.minOf { it.elevation }
-        cacheElevSpan = (cachePoints.maxOf { it.elevation } - cacheMinElev).coerceAtLeast(10.0)
+        cacheTiles = ClimbTiles.of(climb, profile)
+        // no points at all when the climb lies past the end of the profile
+        cacheMinElev = cachePoints.minOfOrNull { it.elevation } ?: 0.0
+        cacheElevSpan = ((cachePoints.maxOfOrNull { it.elevation } ?: 0.0) - cacheMinElev).coerceAtLeast(10.0)
         pathWindow = null
     }
 
@@ -584,7 +582,7 @@ class ClimbOverlayView(context: Context) : View(context) {
         val chart = RectF(pad, headerH, width - pad, chartBottom)
         drawProfile(canvas, s, active, chart)
         if (withFields) {
-            drawChunkStrip(canvas, s, active, RectF(pad, chartBottom, width - pad, chartBottom + stripH))
+            drawTileStrip(canvas, s, RectF(pad, chartBottom, width - pad, chartBottom + stripH))
             drawFields(
                 canvas,
                 s,
@@ -592,7 +590,7 @@ class ClimbOverlayView(context: Context) : View(context) {
                 RectF(pad, chartBottom + stripH + pad, width - pad, height - pad),
             )
         } else {
-            drawChunkStrip(canvas, s, active, RectF(pad, chartBottom, width - pad, height - pad))
+            drawTileStrip(canvas, s, RectF(pad, chartBottom, width - pad, height - pad))
         }
 
         drawModeFlash(canvas, chart)
@@ -644,63 +642,39 @@ class ClimbOverlayView(context: Context) : View(context) {
             settings.previewWindowsKm.map { "NEXT ${formatDistance(it * 1000.0)}" }
 
     /**
-     * Native Climber style strip: grades of the next five 100 m chunks ahead of
-     * the rider, each cell colored by its grade.
+     * Strip of the 100 m tiles in the next 500 m, each colored by its grade. A tile is a
+     * fixed piece of road: the row slides left as the rider moves, and the tiles at its
+     * ends are cut off. Numbers sit in the visible part and go when they no longer fit.
      */
-    /**
-     * The 100 m chunks shown in the strip: sliding windows starting exactly at
-     * the rider's position, so tiles and band move smoothly with every update
-     * (not snapped to a fixed 100 m grid).
-     */
-    private fun stripChunks(
-        s: ClimbUiState.Shown,
-        active: ClimbUiState.ActiveClimb,
-    ): List<ElevationProfile.Segment> {
-        val climb = active.climb
-        val profile = s.profile
-        val result = ArrayList<ElevationProfile.Segment>(CHUNK_STRIP_CELLS)
-        var start = s.progress.coerceAtLeast(climb.startDistance)
-        while (result.size < CHUNK_STRIP_CELLS) {
-            val end = min(start + GRADE_CHUNK_METERS, climb.endDistance)
-            if (end - start < 1.0) break
-            val grade = if (profile != null) {
-                (profile.elevationAt(end) - profile.elevationAt(start)) / (end - start) * 100.0
-            } else {
-                climb.avgGrade
-            }
-            result.add(ElevationProfile.Segment(start, end, grade))
-            start = end
-        }
-        return result
-    }
-
-    private fun drawChunkStrip(
-        canvas: Canvas,
-        s: ClimbUiState.Shown,
-        active: ClimbUiState.ActiveClimb,
-        area: RectF,
-    ) {
-        val chunks = stripChunks(s, active)
-        if (chunks.isEmpty()) return
-
+    private fun drawTileStrip(canvas: Canvas, s: ClimbUiState.Shown, area: RectF) {
         val gap = area.width() * 0.008f
-        val cellW = (area.width() - gap * (CHUNK_STRIP_CELLS - 1)) / CHUNK_STRIP_CELLS
-        val textSize = min(area.height() * 0.78f, cellW * 0.42f)
-        rowTextPaint.textSize = textSize
+        // the gap after the last tile falls outside the area
+        val stripW = area.width() + gap
+        val tileW = (stripW * (ClimbTiles.PIECE_METERS / ClimbTiles.STRIP_METERS)).toFloat() - gap
+        val textSize = min(area.height() * 0.78f, tileW * 0.42f)
         rowTextPaint.textAlign = Paint.Align.CENTER
 
-        var x = area.left
-        for (chunk in chunks) {
-            rowPaint.color = palette.chunkColor(chunk.grade)
-            val cell = RectF(x, area.top, x + cellW, area.bottom - area.height() * 0.08f)
+        for (tile in cacheTiles.strip(s.progress)) {
+            val left = area.left + (tile.from * stripW).toFloat()
+            val right = area.left + (tile.to * stripW).toFloat() - gap
+            if (right <= left) continue
+            rowPaint.color = palette.chunkColor(tile.grade)
+            val cell = RectF(left, area.top, right, area.bottom - area.height() * 0.08f)
             canvas.drawRoundRect(cell, CELL_CORNER / 2f, CELL_CORNER / 2f, rowPaint)
+
+            val text = "%.1f".format(tile.grade)
+            rowTextPaint.textSize = textSize
+            val scale = ClimbTiles.textScale(
+                room = cell.width() - tileW * 0.06f,
+                needed = rowTextPaint.measureText(text),
+            ) ?: continue
+            rowTextPaint.textSize = textSize * scale
             canvas.drawText(
-                "%.1f".format(chunk.grade),
+                text,
                 cell.centerX(),
                 cell.centerY() - (rowTextPaint.ascent() + rowTextPaint.descent()) / 2f,
                 rowTextPaint,
             )
-            x += cellW + gap
         }
     }
 
@@ -793,19 +767,16 @@ class ClimbOverlayView(context: Context) : View(context) {
         // lighter band behind the next 500 m (the strip's range); only once the
         // climb has actually started
         if (active.distanceToStart <= 0) {
-            val chunks = stripChunks(s, active)
-            if (chunks.isNotEmpty()) {
-                val bandStart = s.progress
-                val bandEnd = chunks.last().end
-                if (bandEnd > winStart && bandStart < winEnd) {
-                    canvas.drawRect(
-                        xOf(bandStart).coerceAtLeast(chart.left),
-                        chart.top,
-                        xOf(bandEnd).coerceAtMost(chart.right),
-                        chart.bottom,
-                        approachBgPaint,
-                    )
-                }
+            val bandStart = s.progress
+            val bandEnd = min(s.progress + ClimbTiles.STRIP_METERS, active.climb.endDistance)
+            if (bandEnd > winStart && bandStart < winEnd) {
+                canvas.drawRect(
+                    xOf(bandStart).coerceAtLeast(chart.left),
+                    chart.top,
+                    xOf(bandEnd).coerceAtMost(chart.right),
+                    chart.bottom,
+                    approachBgPaint,
+                )
             }
         }
 
@@ -822,7 +793,7 @@ class ClimbOverlayView(context: Context) : View(context) {
         canvas.save()
         canvas.clipRect(chart)
         canvas.clipPath(profilePath)
-        for (seg in cacheSegments) {
+        for (seg in cacheTiles.slopes) {
             if (seg.end < winStart || seg.start > winEnd) continue
             fillPaint.color = palette.chunkColor(seg.grade)
             canvas.drawRect(xOf(seg.start), chart.top, xOf(seg.end), chart.bottom, fillPaint)
@@ -927,9 +898,11 @@ class ClimbOverlayView(context: Context) : View(context) {
         ClimbField.DIST_TO_TOP -> formatValue(active.distanceToTop)
         ClimbField.ELEV_TO_TOP -> formatElevationValue(active.elevationToTop)
         ClimbField.CLIMB -> "${active.index + 1}/${s.totalCount}"
-        ClimbField.GRADE -> currentGrade(s)?.let { "%.1f".format(it) } ?: "--"
+        ClimbField.GRADE -> formatGrade(currentGrade(s))
         ClimbField.AVG_GRADE -> "%.1f".format(active.climb.avgGrade)
         ClimbField.LENGTH -> formatValue(active.climb.length)
+        ClimbField.AVG_TO_TOP -> formatGrade(s.gradeToTop)
+        ClimbField.MAX_AHEAD -> formatGrade(cacheTiles.steepestAhead(s.progress))
         else -> field.dataTypeId?.let { sysFieldValue(field, sysValues[it]) } ?: "--"
     }
 
@@ -1115,12 +1088,11 @@ class ClimbOverlayView(context: Context) : View(context) {
             ?: (active.climb.totalElevation *
                 ((s.progress - active.climb.startDistance) / active.climb.length).coerceIn(0.0, 1.0))
 
-    /** Grade of the cached 100 m chunk the rider is currently in. */
+    /** Grade of the 100 m tile the rider is currently in. */
     private fun currentGrade(s: ClimbUiState.Shown): Double? {
         val active = s.active ?: return null
         if (active.distanceToStart > 0) return null
-        return cacheSegments.firstOrNull { s.progress >= it.start && s.progress < it.end }?.grade
-            ?: cacheSegments.lastOrNull()?.grade
+        return cacheTiles.gradeAt(s.progress)
     }
 
     // ------------------------------------------------------------------ units
@@ -1137,6 +1109,9 @@ class ClimbOverlayView(context: Context) : View(context) {
     /** Always km (or mi), one decimal: 700 m -> "0.7". */
     private fun formatKm(meters: Double): String = kmText(meters, imperial)
 
+    /** Grade in percent, one decimal; dashes when unknown. */
+    private fun formatGrade(grade: Double?): String = grade?.let { "%.1f".format(it) } ?: "--"
+
     companion object {
         /** Chip text size and side padding, both as a fraction of chip height. */
         private const val CHIP_TEXT_FRACTION = 0.75f
@@ -1149,13 +1124,7 @@ class ClimbOverlayView(context: Context) : View(context) {
         /** Leave headroom above the profile inside the chart. */
         private const val PROFILE_MAX_FRACTION = 0.88f
 
-        /** Color chunk resolution along the climb. */
-        private const val GRADE_CHUNK_METERS = 100.0
-
         private const val CELL_CORNER = 8f
-
-        /** Cells in the upcoming-chunks strip (5 x 100 m = 500 m lookahead). */
-        private const val CHUNK_STRIP_CELLS = 5
 
         /** Swipe gesture thresholds. */
         private const val SWIPE_MIN_DISTANCE_PX = 60f

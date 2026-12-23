@@ -74,7 +74,9 @@ Data flows one way: karoo-ext events → repos → pure engine → overlay windo
   `ClimbOverlayView` is a single Canvas view rendering all states: chip variants,
   climb profile (cached per-climb geometry + fixed 100 m color chunks; silhouette
   `Path` rebuilt only when the visible window changes — battery matters on Karoo 2),
-  sliding next-500 m chunk strip, climbs list, 2×2 data-field grid.
+  next-500 m tile strip, climbs list, 2×2 data-field grid. Profile colors, strip,
+  GRADE and MAX AHEAD all read `data/ClimbTiles` (pure): 100 m pieces fixed to the road
+  from the climb's foot, so they always agree. Don't cut tiles from the rider's position.
   `ViewModeMachine` holds display mode (Base/Alt/Preview round-robin) and panel size;
   gestures: tap = expand chip / cycle modes, swipe up/down = resize, drag scrolls the
   full-screen list. Hardware buttons: the window is key-focusable except in CHIP;

@@ -25,10 +25,10 @@ Karoo's IBM Plex Sans Condensed font — but goes further where it counts:
   completed part shaded, the remaining part only, or zoomed preview windows
   (next 2 / 5 / 10 km, configurable). The native Climber has a single fixed
   view.
-- **Smooth next-100 m tiles.** The five grade tiles ahead are recalculated
-  from your exact position on every update, so they slide with you
-  continuously. Native chunks are snapped to a fixed 100 m grid, so values
-  jump at each chunk border.
+- **Grade tiles that scroll with the road.** Each tile is a fixed 100 m of the
+  climb, in the same colors as the profile. The row slides left as you ride, so
+  you see a steep piece coming closer; its number never changes on the way.
+  Native chunks jump by a whole tile at each border.
 - **Floating overlay.** Lives on top of any ride page (position, height and
   opacity are configurable) instead of being its own page.
 - Plus: 6 grade palettes, configurable data fields, configurable trigger
@@ -47,11 +47,12 @@ Karoo's IBM Plex Sans Condensed font — but goes further where it counts:
   - approach progress bar: the background fills as you close in on the start
   - distance to top and elevation to top, marked with the native Hammerhead
     glyphs instead of unit labels
-  - **next-500 m strip**: five 100 m tiles with the exact grades ahead of you,
-    with the matching section highlighted on the profile — sliding smoothly
-    from your position, not snapped to a fixed grid
+  - **next-500 m strip**: the 100 m tiles ahead of you with their grades, with
+    the matching section highlighted on the profile — sliding smoothly as you
+    ride. A tile at the edge drops its number when it gets too narrow
 - **Full-screen view** (swipe up): profile + four **configurable data fields** —
-  the overlay's own climb metrics, plus *anything the Karoo provides*: every
+  the overlay's own climb metrics (among them the average grade left to the top
+  and the steepest 100 m still ahead), plus *anything the Karoo provides*: every
   karoo-ext data stream (power, heart rate, VAM, laps, live segments, e-bike,
   and so on) selectable from a categorized picker. With
   [Ki2](https://github.com/valterc/ki2) installed, Shimano Di2 fields are

@@ -120,6 +120,8 @@ enum class ClimbField(
     GRADE("GRADE", FieldCategory.CLIMB, FieldFormat.DERIVED),
     AVG_GRADE("AVG GRADE", FieldCategory.CLIMB, FieldFormat.DERIVED),
     LENGTH("LENGTH", FieldCategory.CLIMB, FieldFormat.DERIVED),
+    AVG_TO_TOP("AVG TO TOP", FieldCategory.CLIMB, FieldFormat.DERIVED),
+    MAX_AHEAD("MAX AHEAD", FieldCategory.CLIMB, FieldFormat.DERIVED),
 
     // Karoo's native climber streams ("K" prefix to tell them apart)
     SYS_DIST_TO_TOP("K DIST TO TOP", FieldCategory.CLIMB, FieldFormat.DISTANCE, DataType.Type.DISTANCE_TO_TOP),

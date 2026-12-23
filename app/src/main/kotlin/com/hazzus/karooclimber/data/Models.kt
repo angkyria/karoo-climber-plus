@@ -65,6 +65,18 @@ sealed interface ClimbUiState {
         /** Climbs not yet started, in route order. */
         val upcoming: List<ClimbData>
             get() = climbs.filter { !it.done && progress < it.climb.startDistance }.map { it.climb }
+
+        /** Average grade of the active climb still to ride, percent; the approach doesn't count. */
+        val gradeToTop: Double?
+            get() {
+                val left = active?.run { distanceToTop - distanceToStart } ?: 0.0
+                return when {
+                    active == null || left <= 0 -> null
+                    // the climb's ascent counts every rise: only a profile gives the net climb left
+                    profile == null -> active.climb.avgGrade
+                    else -> active.elevationToTop / left * 100.0
+                }
+            }
     }
 
     data class ActiveClimb(
