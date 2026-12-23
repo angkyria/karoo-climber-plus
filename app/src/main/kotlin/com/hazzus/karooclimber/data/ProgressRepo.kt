@@ -40,9 +40,12 @@ class ProgressRepo(private val karooSystem: KarooSystemService) {
     }
 }
 
-/** Rider progress along the route in meters, or null when unknown. */
+/**
+ * Rider progress along the route in meters, or null when unknown. Off the route the way
+ * back counts as distance still to go, so this is negative on the way to the start.
+ */
 fun progressAlongRoute(route: RouteData?, distanceToDestination: Double?): Double? {
     val total = route?.totalDistance ?: return null
     val dtd = distanceToDestination ?: return null
-    return (total - dtd).coerceAtLeast(0.0)
+    return total - dtd
 }

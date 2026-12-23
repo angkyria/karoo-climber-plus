@@ -230,12 +230,20 @@ class ClimbOverlayView(context: Context) : View(context) {
         newSysValues: Map<String, Map<String, Double>> = sysValues,
     ) {
         val newKey = newState.active?.climb?.let { it.startDistance to it.endDistance }
-        if (newKey != activeKey) {
+        val shown = state?.active
+        if (newKey != null && newKey != activeKey && shown != null && newState.active.isSameHillAs(shown)) {
+            // a reroute measured the climb anew: the rider's panel stays as it is
+            activeKey = newKey
+            rebuildClimbCache(newState)
+        } else if (newKey != activeKey) {
             if (newKey != null) machine.onNewClimb(newSettings.autoExpand) else machine.onClimbEnded()
             activeKey = newKey
             if (newKey != null) rebuildClimbCache(newState)
             listScrollPx = 0f
             onRelayoutNeeded?.invoke()
+        } else if (newKey != null && (newState.profile == null) != (state?.profile == null)) {
+            // same climb, but a reroute took its elevation data away or gave it back
+            rebuildClimbCache(newState)
         }
         newState.active?.let { machine.onProgress(it.distanceToTop) }
         state = newState

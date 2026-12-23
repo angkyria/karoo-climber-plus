@@ -62,6 +62,12 @@ Data flows one way: karoo-ext events → repos → pure engine → overlay windo
   polyline (precision 5). `ClimbEngine` is pure logic: always returns
   `ClimbUiState.Shown` when a route exists (`active` set only inside the climb's
   trigger window), with GPS-noise hysteresis around the trigger boundary.
+  During a reroute (`rejoinDistance` set) Karoo counts `climbs` from where it computed
+  the new way, while `routeDistance` and the elevation stay the route's: `RouteMapper`
+  keeps the two lists apart, and `ClimbEngine` takes off the distance ridden since, with
+  no profile. Just after a new way appears, a progress step > 60 m is Karoo switching
+  ways, not riding. A climb counts as done only when ridden over: landing > 200 m
+  further on does not tick it off.
 - **`overlay/`** — `OverlayController` owns the `TYPE_APPLICATION_OVERLAY` window
   (ki2 pattern: SYSTEM_ALERT_WINDOW permission + foreground service keepalive) and
   sizes it per `ViewModeMachine.PanelSize` (CHIP / EXPANDED drawer / FULL 92%).

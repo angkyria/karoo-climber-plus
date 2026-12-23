@@ -1,5 +1,7 @@
 package com.hazzus.karooclimber.data
 
+import kotlin.math.abs
+
 /** Normalized climb from Karoo's navigation state. All distances in meters. */
 data class ClimbData(
     val startDistance: Double,
@@ -18,6 +20,14 @@ data class RouteData(
     val climbs: List<ClimbData>,
     /** Identity key to detect route changes. */
     val routeKey: String,
+    /**
+     * Karoo is guiding the rider back to the route: [climbs] are the ones on that new way,
+     * counted from where Karoo computed it, while [routeDistance] and [profile] are still
+     * the route's own.
+     */
+    val rerouting: Boolean = false,
+    /** Karoo has a way back but lists no climbs on it yet; they will count from its start. */
+    val awaitingClimbs: Boolean = false,
 ) {
     /** Best-known total distance for progress computation. */
     val totalDistance: Double? get() = routeDistance ?: profile?.totalDistance
@@ -42,9 +52,9 @@ sealed interface ClimbUiState {
     data class Shown(
         /** Topped climbs first (frozen data), then climbs still ahead, route order. */
         val climbs: List<ClimbEntry>,
-        /** Rider's distance along the route, meters. */
+        /** Rider's distance along the route, or along the new way during a reroute, meters. */
         val progress: Double,
-        /** Whole-route profile (may be null when Karoo didn't send one). */
+        /** Whole-route profile (null during a reroute or when Karoo didn't send one). */
         val profile: ElevationProfile?,
         /** Set while approaching or on a climb (within the trigger window). */
         val active: ActiveClimb?,
@@ -67,5 +77,18 @@ sealed interface ClimbUiState {
         val distanceToTop: Double,
         /** Remaining vertical meters to the top from the rider's position on the climb. */
         val elevationToTop: Double,
-    )
+    ) {
+        /**
+         * A reroute measures the climb ahead anew: another start distance and a slightly
+         * different length, but about as far to the top.
+         */
+        fun isSameHillAs(other: ActiveClimb): Boolean =
+            abs(climb.length - other.climb.length) <= SAME_LENGTH_SHARE * other.climb.length &&
+                abs(distanceToTop - other.distanceToTop) <= SAME_TOP_METERS
+
+        private companion object {
+            const val SAME_LENGTH_SHARE = 0.05
+            const val SAME_TOP_METERS = 300.0
+        }
+    }
 }

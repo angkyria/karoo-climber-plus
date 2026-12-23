@@ -15,49 +15,81 @@ class NavigationRepo(private val karooSystem: KarooSystemService) {
     val route: StateFlow<RouteData?> = _route
 
     private var consumerId: String? = null
-    private val climbCache = ClimbListCache()
+    private val mapper = RouteMapper()
 
     fun start() {
         if (consumerId != null) return
         consumerId = karooSystem.addConsumer<OnNavigationState> { event ->
-            _route.value = event.state.toRouteData()
+            _route.value = mapper.map(event.state)
         }
     }
 
     fun stop() {
         consumerId?.let { karooSystem.removeConsumer(it) }
         consumerId = null
-        climbCache.clear()
+        mapper.clear()
         _route.value = null
     }
+}
 
-    private fun OnNavigationState.NavigationState.toRouteData(): RouteData? = when (this) {
+/**
+ * Turns Karoo's navigation states into [RouteData]. Karoo repeats the state during a
+ * ride with a changing climb list, so this keeps the lists it has seen: the route's own,
+ * and during a reroute the new way's, which counts from where Karoo computed that way.
+ */
+class RouteMapper {
+    private val climbCache = ClimbListCache()
+    private val rerouteCache = ClimbListCache()
+
+    fun clear() {
+        climbCache.clear()
+        rerouteCache.clear()
+    }
+
+    fun map(state: OnNavigationState.NavigationState): RouteData? = when (state) {
         is OnNavigationState.NavigationState.Idle -> {
-            climbCache.clear()
+            clear()
             null
         }
         // Keys deliberately exclude the polylines: a mid-ride reroute may regenerate
-        // them, and the climb cache and engine completed-list must survive that —
-        // ClimbListCache's content rule picks up the re-based climbs anyway.
+        // them, and the climb lists and engine completed-list must survive that.
         is OnNavigationState.NavigationState.NavigatingRoute -> {
-            val routeKey = "route:$name:$reversed"
+            val routeKey = "route:${state.name}:${state.reversed}"
+            val listed = state.climbs.map { it.toClimbData() }
+            // On the start line the way back has no length, and the list is the route's own.
+            val onStartLine = !climbCache.holds(routeKey) && isEmptyWay(state.rejoinPolyline)
+            val wayBack = state.rejoinDistance != null && !onStartLine
+            // The way back and the list may not change in the same event: in between, Karoo
+            // lists no climbs or still the previous ones, so known climbs tell whose they are.
+            val rerouting = wayBack && when {
+                listed.isEmpty() -> rerouteCache.holds(routeKey)
+                else -> !climbCache.holdsAny(routeKey, listed)
+            }
+            val leftover = !wayBack && climbCache.holds(routeKey) && rerouteCache.holdsAny(routeKey, listed)
+            if (!rerouting && !leftover) rerouteCache.clear()
             RouteData(
-                routeDistance = routeDistance,
-                profile = ElevationProfile.fromPolyline(routeElevationPolyline),
-                climbs = climbCache.reconcile(routeKey, climbs.map { it.toClimbData() }),
+                routeDistance = state.routeDistance,
+                profile = ElevationProfile.fromPolyline(state.routeElevationPolyline),
+                climbs = (if (rerouting) rerouteCache else climbCache)
+                    .reconcile(routeKey, if (leftover) emptyList() else listed),
                 routeKey = routeKey,
+                rerouting = rerouting,
+                awaitingClimbs = wayBack && !rerouting,
             )
         }
         is OnNavigationState.NavigationState.NavigatingToDestination -> {
-            val routeKey = "dest:${destination.id}"
+            val routeKey = "dest:${state.destination.id}"
             RouteData(
                 routeDistance = null,
-                profile = ElevationProfile.fromPolyline(elevationPolyline),
-                climbs = climbCache.reconcile(routeKey, climbs.map { it.toClimbData() }),
+                profile = ElevationProfile.fromPolyline(state.elevationPolyline),
+                climbs = climbCache.reconcile(routeKey, state.climbs.map { it.toClimbData() }),
                 routeKey = routeKey,
             )
         }
     }
+
+    private fun isEmptyWay(polyline: String?): Boolean =
+        polyline.isNullOrEmpty() || Polyline.decode(polyline, ROUTE_POLYLINE_FACTOR).distinct().size < 2
 
     private fun OnNavigationState.NavigationState.Climb.toClimbData() = ClimbData(
         startDistance = startDistance,
@@ -65,6 +97,10 @@ class NavigationRepo(private val karooSystem: KarooSystemService) {
         avgGrade = grade,
         totalElevation = totalElevation,
     )
+
+    private companion object {
+        const val ROUTE_POLYLINE_FACTOR = 1e5
+    }
 }
 
 /**
@@ -72,8 +108,8 @@ class NavigationRepo(private val karooSystem: KarooSystemService) {
  * the `climbs` list once the rider reaches them (and may report an empty list
  * mid-reroute). Those two shrink cases keep the fuller cached list so climb
  * count and progress stay stable for the whole ride. Any other content change —
- * rerouting re-bases `startDistance` values and drops climbs the rider will
- * skip (karoo-ext climbs carry no id, so full value equality is the only
+ * a newly computed way re-bases `startDistance` values and drops climbs the rider
+ * will skip (karoo-ext climbs carry no id, so full value equality is the only
  * identity) — adopts the incoming list: it is the route truth now, and stale
  * distances trigger climbs kilometers off.
  */
@@ -90,6 +126,11 @@ class ClimbListCache {
         }
         return climbs
     }
+
+    fun holds(routeKey: String): Boolean = routeKey == key && climbs.isNotEmpty()
+
+    fun holdsAny(routeKey: String, listed: List<ClimbData>): Boolean =
+        routeKey == key && listed.any { it in climbs }
 
     fun clear() {
         key = null

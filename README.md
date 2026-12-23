@@ -192,8 +192,9 @@ repo secrets `KEYSTORE_BASE64` (`base64 -i` of the `.jks`),
 
 ### Limitations
 
-- Progress is derived from distance-to-destination; while off-route it can be
-  slightly off until you rejoin.
+- While Karoo reroutes you, climbs are counted along the new way and drawn as a
+  plain slope (Karoo gives no elevation for it); the real profile returns when
+  you rejoin. Off the route without a way back, the overlay hides until then.
 - If Karoo OS doesn't provide an elevation polyline for a route, the profile
   falls back to a constant-grade rendering from the climb summary.
 - System data fields show `--` until their stream produces values (in-ride).
