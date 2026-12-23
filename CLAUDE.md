@@ -77,6 +77,8 @@ Data flows one way: karoo-ext events → repos → pure engine → overlay windo
   next-500 m tile strip, climbs list, 2×2 data-field grid. Profile colors, strip,
   GRADE and MAX AHEAD all read `data/ClimbTiles` (pure): 100 m pieces fixed to the road
   from the climb's foot, so they always agree. Don't cut tiles from the rider's position.
+  Heights come from `data/ProfileScale` (pure): the whole climb in the full view, the
+  visible stretch in the remaining and preview views (3% floor, so gentle road stays gentle).
   `ViewModeMachine` holds display mode (Base/Alt/Preview round-robin) and panel size;
   gestures: tap = expand chip / cycle modes, swipe up/down = resize, drag scrolls the
   full-screen list. Hardware buttons: the window is key-focusable except in CHIP;

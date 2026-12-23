@@ -23,8 +23,8 @@ Karoo's IBM Plex Sans Condensed font — but goes further where it counts:
 
 - **Display modes.** Tap the profile to cycle views: the full climb with the
   completed part shaded, the remaining part only, or zoomed preview windows
-  (next 2 / 5 / 10 km, configurable). The native Climber has a single fixed
-  view.
+  (next 2 / 5 / 10 km, configurable). Zoomed views fit their height to the
+  stretch you're looking at. The native Climber has a single fixed view.
 - **Grade tiles that scroll with the road.** Each tile is a fixed 100 m of the
   climb, in the same colors as the profile. The row slides left as you ride, so
   you see a steep piece coming closer; its number never changes on the way.

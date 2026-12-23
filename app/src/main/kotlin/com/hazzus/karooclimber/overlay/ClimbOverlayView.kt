@@ -19,6 +19,7 @@ import com.hazzus.karooclimber.data.ClimbEntry
 import com.hazzus.karooclimber.data.ClimbTiles
 import com.hazzus.karooclimber.data.ClimbUiState
 import com.hazzus.karooclimber.data.ElevationProfile
+import com.hazzus.karooclimber.data.ProfileScale
 import com.hazzus.karooclimber.overlay.ViewModeMachine.PanelSize
 import com.hazzus.karooclimber.palette.GradePalette
 import com.hazzus.karooclimber.palette.GradePalettes
@@ -302,8 +303,8 @@ class ClimbOverlayView(context: Context) : View(context) {
     /** Profile geometry and 100 m tiles, computed once per climb. */
     private var cachePoints: List<ElevationProfile.Point> = emptyList()
     private var cacheTiles = ClimbTiles.EMPTY
-    private var cacheMinElev = 0.0
-    private var cacheElevSpan = 10.0
+    private var cacheProfile: ElevationProfile? = null
+    private var cacheScale = ProfileScale.whole(null)
 
     private fun rebuildClimbCache(s: ClimbUiState.Shown) {
         val climb = s.active?.climb ?: return
@@ -318,9 +319,9 @@ class ClimbOverlayView(context: Context) : View(context) {
             )
         }
         cacheTiles = ClimbTiles.of(climb, profile)
-        // no points at all when the climb lies past the end of the profile
-        cacheMinElev = cachePoints.minOfOrNull { it.elevation } ?: 0.0
-        cacheElevSpan = ((cachePoints.maxOfOrNull { it.elevation } ?: 0.0) - cacheMinElev).coerceAtLeast(10.0)
+        // null when the climb lies past the end of the route's profile
+        cacheProfile = ElevationProfile.fromPoints(cachePoints)
+        cacheScale = ProfileScale.whole(cacheProfile)
         pathWindow = null
     }
 
@@ -734,6 +735,7 @@ class ClimbOverlayView(context: Context) : View(context) {
     /** Silhouette path for the current window; rebuilt only when the window moves. */
     private val profilePath = Path()
     private var pathWindow: Pair<Double, Double>? = null
+    private var pathScale: ProfileScale? = null
     private var pathChart = RectF()
 
     private fun drawProfile(
@@ -749,10 +751,11 @@ class ClimbOverlayView(context: Context) : View(context) {
 
         val xScale = chart.width() / (winEnd - winStart)
         fun xOf(d: Double): Float = chart.left + ((d - winStart) * xScale).toFloat()
+        val scale = if (showsWholeClimb()) cacheScale else ProfileScale.zoomed(cacheProfile, winStart, winEnd)
         fun yOf(elev: Double): Float = chart.bottom -
-            ((elev - cacheMinElev) / cacheElevSpan * chart.height() * PROFILE_MAX_FRACTION).toFloat()
+            (scale.heightOf(elev) * chart.height() * PROFILE_MAX_FRACTION).toFloat()
 
-        if (pathWindow != window || pathChart != chart) {
+        if (pathWindow != window || pathChart != chart || pathScale != scale) {
             profilePath.rewind()
             profilePath.moveTo(xOf(cachePoints.first().distance), chart.bottom)
             for (p in cachePoints) {
@@ -761,6 +764,7 @@ class ClimbOverlayView(context: Context) : View(context) {
             profilePath.lineTo(xOf(cachePoints.last().distance), chart.bottom)
             profilePath.close()
             pathWindow = window
+            pathScale = scale
             pathChart = RectF(chart)
         }
 
@@ -1064,6 +1068,10 @@ class ClimbOverlayView(context: Context) : View(context) {
     private fun maxListScroll(): Float = (lastRowsHeight - lastListAreaHeight).coerceAtLeast(0f)
 
     // ---------------------------------------------------------------- helpers
+
+    /** The full-climb view, as opposed to the remaining part or a preview window. */
+    private fun showsWholeClimb(): Boolean =
+        machine.mode is ViewModeMachine.Mode.Base && settings.baseMode != BaseMode.REMAINING
 
     /** Visible distance range along the route for the current mode. */
     private fun displayWindow(
